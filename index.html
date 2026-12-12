@@ -2492,7 +2492,7 @@
     <!-- ============================================================ -->
     <script>
         // URL Web App Google Apps Script YUDA e-POS
-        const DEFAULT_GSHEET_URL = 'https://script.google.com/macros/s/AKfycbxEtxw6VHN0rQTIYZmYuYNJfZ1oJGNujtU2hNo1o0KE84Ml6NvnUH16P9s6djg7yfLh/exec';
+        const DEFAULT_GSHEET_URL = 'https://script.google.com/macros/s/AKfycbz0WSwvHnx2z8cRkm7vFv6ast_r783B5Lib6qGaW1VjhKTd1sGZboZ_cLlYddNTgFEkDQ/exec';
 
         const STORAGE_KEYS = {
             MASTER_STOK: 'yuda_master_stok_clean_v4',
@@ -4527,7 +4527,8 @@
             });
             XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{ 'No. Nota': '', 'Nama Produk Cat': '', 'Base': '', 'Packaging': '', 'Kode Warna': '', 'Harga Jual Satuan': 0, 'Qty Beli': 0, 'Subtotal Jual': 0 }]), 'DETAIL_ITEM_TERJUAL');
 
-            const tagihanRows = tagihanLog.map(t => ({
+            const tagihanRows = tagihanLog.map((t, i) => ({
+                'ID': t.id || ('TGH-' + (i + 1)),
                 'Tanggal Masuk': t.tanggalMasuk || '',
                 'No. Faktur / Nota': t.noFaktur || '',
                 'Nama Distributor': t.distributor || '',
@@ -4540,9 +4541,10 @@
                 'Status Bayar': t.statusBayar || 'Belum Lunas',
                 'Jatuh Tempo': t.jatuhTempo || '',
                 'Tanggal Lunas': t.tanggalLunas || '',
-                'Link Nota Drive': t.linkNota || ''
+                'Link Nota Drive': t.linkNota || '',
+                'Nama File Nota': t.fileNotaName || ''
             }));
-            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tagihanRows.length ? tagihanRows : [{ 'Tanggal Masuk': '', 'No. Faktur / Nota': '', 'Nama Distributor': '', 'Nama Barang': '', 'Kategori': '', 'Jumlah': 0, 'Satuan': '', 'Harga Satuan': 0, 'Total Tagihan': 0, 'Status Bayar': 'Belum Lunas', 'Jatuh Tempo': '', 'Tanggal Lunas': '', 'Link Nota Drive': '' }]), 'TAGIHAN_DISTRIBUTOR');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tagihanRows.length ? tagihanRows : [{ 'ID': '', 'Tanggal Masuk': '', 'No. Faktur / Nota': '', 'Nama Distributor': '', 'Nama Barang': '', 'Kategori': '', 'Jumlah': 0, 'Satuan': '', 'Harga Satuan': 0, 'Total Tagihan': 0, 'Status Bayar': 'Belum Lunas', 'Jatuh Tempo': '', 'Tanggal Lunas': '', 'Link Nota Drive': '', 'Nama File Nota': '' }]), 'TAGIHAN_DISTRIBUTOR');
 
             const today = new Date().toISOString().split('T')[0];
             XLSX.writeFile(wb, `YUDA_ePOS_Database_v7_${today}.xlsx`);
@@ -4664,24 +4666,30 @@
                             const tRows = XLSX.utils.sheet_to_json(wb.Sheets['TAGIHAN_DISTRIBUTOR']);
                             const parsedTgh = [];
                             tRows.forEach((r, idx) => {
+                                const tglRaw = String(r['Tanggal Masuk'] || '').trim();
                                 const noFaktur = String(r['No. Faktur / Nota'] || r['No. Nota'] || '').trim();
-                                const distributor = String(r['Nama Distributor'] || '').trim();
+                                const distributor = String(r['Nama Distributor'] || r['Distributor'] || '').trim();
+                                if (tglRaw.toUpperCase().indexOf('TOTAL') === 0) return;
                                 if (!noFaktur && !distributor) return;
+                                const jml = Math.max(0, Number(r['Jumlah'] ?? 0) || 0);
+                                const hrg = Math.max(0, Number(r['Harga Satuan'] ?? 0) || 0);
+                                const tot = Math.max(0, Number(r['Total Tagihan'] ?? (jml * hrg)) || 0);
                                 parsedTgh.push({
-                                    id: 'TGH-IMP-' + Date.now() + '-' + idx,
-                                    tanggalMasuk: String(r['Tanggal Masuk'] || new Date().toISOString().split('T')[0]).trim(),
+                                    id: String(r['ID'] || ('TGH-IMP-' + Date.now() + '-' + idx)).trim(),
+                                    tanggalMasuk: tglRaw || new Date().toISOString().split('T')[0],
                                     noFaktur,
                                     distributor,
                                     namaBarang: String(r['Nama Barang'] || '').trim(),
                                     kategori: String(r['Kategori'] || 'Produk Cat').trim(),
-                                    jumlah: Math.max(0, Number(r['Jumlah'] ?? 0) || 0),
+                                    jumlah: jml,
                                     satuan: String(r['Satuan'] || 'Pcs').trim(),
-                                    hargaSatuan: Math.max(0, Number(r['Harga Satuan'] ?? 0) || 0),
-                                    totalTagihan: Math.max(0, Number(r['Total Tagihan'] ?? 0) || 0),
+                                    hargaSatuan: hrg,
+                                    totalTagihan: tot,
                                     statusBayar: String(r['Status Bayar'] || 'Belum Lunas').trim(),
                                     jatuhTempo: String(r['Jatuh Tempo'] || '').trim(),
                                     tanggalLunas: String(r['Tanggal Lunas'] || '').trim(),
-                                    linkNota: String(r['Link Nota Drive'] || '').trim()
+                                    linkNota: String(r['Link Nota Drive'] || '').trim(),
+                                    fileNotaName: String(r['Nama File Nota'] || '').trim()
                                 });
                             });
                             if (parsedTgh.length > 0) { tagihanLog = parsedTgh; saveTagihanLog(); importedTagihan = parsedTgh.length; }
@@ -5363,6 +5371,8 @@
                         });
                     }
                     saveMasterStok();
+                    const syncCatTarget = existing || masterStok[masterStok.length - 1];
+                    if (syncCatTarget) syncToGoogleSheets('STOK_CAT_RESTOCK', syncCatTarget);
                 } else if (kategori === 'Barang Non Cat') {
                     const existingNon = masterNonCat.find(i => i.nama.toLowerCase() === namaBarang.toLowerCase() && i.satuan.toLowerCase() === satuan.toLowerCase());
                     if (existingNon) {
@@ -5378,6 +5388,8 @@
                         });
                     }
                     saveMasterNonCat();
+                    const syncNonTarget = existingNon || masterNonCat[masterNonCat.length - 1];
+                    if (syncNonTarget) syncToGoogleSheets('STOK_NONCAT_RESTOCK', syncNonTarget);
                 } else if (kategori === 'Tinta Colourant') {
                     const kodeMatch = namaBarang.split('-')[0] ? namaBarang.split(' ')[0].trim() : '';
                     const tObj = masterTinta.find(t => t.kode.toLowerCase() === kodeMatch.toLowerCase() || namaBarang.toLowerCase().includes(t.kode.toLowerCase()));
@@ -5391,6 +5403,7 @@
                             totalNilai: jumlah * (hargaSatuan || tObj.harga || 0), catatan: `Faktur ${noFaktur} (${distributor})`
                         });
                         saveTintaLog();
+                        syncToGoogleSheets('MUTASI_TINTA', { mutasi: tintaLog[0], stokTinta: tObj });
                     }
                 }
             }
@@ -5400,14 +5413,22 @@
                 try {
                     setCloudStatus('syncing', 'Uploading...');
                     showToast('☁️ Mengirim tagihan & mengupload bukti nota ke Google Drive...', 'info');
+                    const recordPayload = {
+                        ...record,
+                        fileData: pendingNotaUpload ? {
+                            fileName: pendingNotaUpload.fileName,
+                            mimeType: pendingNotaUpload.mimeType,
+                            base64: pendingNotaUpload.base64Data
+                        } : null
+                    };
                     const resp = await fetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                         body: JSON.stringify({
-                            action: 'SIMPAN_TAGIHAN_DISTRIBUTOR',
+                            action: 'TAGIHAN_BARU',
                             user: currentUser ? currentUser.username : 'Owner',
                             role: currentUser ? currentUser.role : 'owner',
-                            data: record,
+                            data: recordPayload,
                             notaFile: pendingNotaUpload
                         })
                     });
@@ -5415,6 +5436,7 @@
                     if (resJson && resJson.status === 'ok') {
                         if (resJson.linkNota) record.linkNota = resJson.linkNota;
                         if (resJson.id) record.id = resJson.id;
+                        if (resJson.rowNumber) record.rowNumber = resJson.rowNumber;
                         setCloudStatus('connected', 'Cloud Synced');
                         showToast('✅ Tagihan tersimpan ke Google Sheets & bukti nota masuk Google Drive!', 'success');
                     } else {
@@ -5461,8 +5483,10 @@
                         method: 'POST',
                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                         body: JSON.stringify({
-                            action: 'UPDATE_STATUS_TAGIHAN',
-                            data: { id: tagihanLog[idx].id, noFaktur: tagihanLog[idx].noFaktur, statusBayar: 'Lunas', tanggalLunas: todayStr }
+                            action: 'LUNASI_TAGIHAN',
+                            user: currentUser ? currentUser.username : 'Owner',
+                            role: currentUser ? currentUser.role : 'owner',
+                            data: { id: tagihanLog[idx].id, rowNumber: tagihanLog[idx].rowNumber || '', noFaktur: tagihanLog[idx].noFaktur, statusBayar: 'Lunas', tanggalLunas: todayStr }
                         })
                     });
                 } catch (e) {}
@@ -5484,7 +5508,12 @@
                     await fetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                        body: JSON.stringify({ action: 'HAPUS_TAGIHAN_DISTRIBUTOR', data: { id: target.id, noFaktur: target.noFaktur } })
+                        body: JSON.stringify({
+                            action: 'HAPUS_TAGIHAN',
+                            user: currentUser ? currentUser.username : 'Owner',
+                            role: currentUser ? currentUser.role : 'owner',
+                            data: { id: target.id, rowNumber: target.rowNumber || '', noFaktur: target.noFaktur }
+                        })
                     });
                 } catch (e) {}
             }
@@ -6146,7 +6175,7 @@
         // ===== INITIALIZATION =====
         window.addEventListener('DOMContentLoaded', () => {
             const savedUrl = safeGetItem(STORAGE_KEYS.GSHEET_URL);
-            if (!savedUrl || savedUrl === 'https://script.google.com/macros/s/AKfycbzZEhqCS37XCDCUvp9e0-7zpsxEntvpFq3ZgmPNWwVAPTEG5UDAxpqSvzapaceEyPkH/exec' || savedUrl === 'https://script.google.com/macros/s/AKfycbwOpe_OxdMHIzJ4lnV_iRcrIFDeRlotzkV4Zy88maWCvq7StGIrCSmf7gBqFWY3pzJ0/exec') {
+            if (!savedUrl || savedUrl === 'https://script.google.com/macros/s/AKfycbxEtxw6VHN0rQTIYZmYuYNJfZ1oJGNujtU2hNo1o0KE84Ml6NvnUH16P9s6djg7yfLh/exec' || savedUrl === 'https://script.google.com/macros/s/AKfycbzZEhqCS37XCDCUvp9e0-7zpsxEntvpFq3ZgmPNWwVAPTEG5UDAxpqSvzapaceEyPkH/exec' || savedUrl === 'https://script.google.com/macros/s/AKfycbwOpe_OxdMHIzJ4lnV_iRcrIFDeRlotzkV4Zy88maWCvq7StGIrCSmf7gBqFWY3pzJ0/exec') {
                 safeSetItem(STORAGE_KEYS.GSHEET_URL, DEFAULT_GSHEET_URL);
             }
             const savedTheme = safeGetItem(STORAGE_KEYS.THEME) || 'light';
